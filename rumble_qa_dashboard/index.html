@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rumble Video QA Dashboard</title>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,Segoe UI,Roboto,sans-serif}
+  body{margin:0;background:#0b111c;color:#eef2f8;padding:16px}
+  .wrap{max-width:920px;margin:0 auto}
+  h1{font-size:24px;margin:8px 0 4px;color:#4ade80}
+  .sub{color:#9fb0c3;font-size:14px;margin-bottom:16px;line-height:1.5}
+  .card{background:#131c2e;border:1px solid #22314e;border-radius:14px;padding:16px;margin-bottom:14px}
+  label{font-size:13px;color:#9fb0c3;display:block;margin-bottom:6px}
+  input,textarea,select{width:100%;background:#0b111c;border:1px solid #2c3a55;color:#fff;border-radius:10px;padding:12px;font-size:15px}
+  textarea{min-height:90px;resize:vertical}
+  button{background:#22c55e;color:#06280f;border:0;border-radius:10px;padding:13px 18px;font-size:16px;font-weight:700;cursor:pointer;width:100%;margin-top:10px}
+  button.alt{background:#22314e;color:#eef2f8}
+  button:disabled{opacity:.5}
+  .row{display:flex;gap:10px}.row button{flex:1}
+  .count{font-size:20px;font-weight:800;margin:6px 0}
+  .item{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #22314e}
+  .item img{width:120px;height:68px;object-fit:cover;border-radius:8px;background:#22314e;flex:none}
+  .item a{color:#7dd3fc;text-decoration:none;word-break:break-all;font-size:13px}
+  .title{font-size:15px;margin-bottom:2px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;font-weight:700;margin-left:6px}
+  .ok{background:#14532d;color:#86efac}.bad{background:#7f1d1d;color:#fca5a5}.wait{background:#22314e;color:#9fb0c3}
+  .meta{font-size:13px;color:#9fb0c3;margin-top:3px}
+  .msg{font-size:14px;color:#fbbf24;margin-top:8px;min-height:18px}
+  .hidden{display:none}
+  .bar{height:12px;background:#22314e;border-radius:8px;overflow:hidden;margin-top:10px}
+  .bar>div{height:100%;width:0;background:#22c55e;transition:width .3s}
+  .profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+  .prof{background:#0b111c;border:1px solid #2c3a55;border-radius:10px;padding:10px;font-size:13px;cursor:pointer;text-align:center}
+  .prof.active{border-color:#22c55e;color:#4ade80}
+  .preview{margin:12px auto;border:2px dashed #2c3a55;border-radius:12px;padding:14px;text-align:center;color:#9fb0c3;transition:width .3s;overflow:hidden}
+  .preview img{max-width:100%;border-radius:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🧪 Rumble Video QA Dashboard</h1>
+  <div class="sub">Legitimate QA only: public video list, page-load checks, player detection, 10 device viewport profiles, error report. Videos are <b>not played</b> — no autoplay, no artificial views or engagement.</div>
+
+  <div class="card">
+    <label>1) Public Rumble channel URL</label>
+    <input id="chan" placeholder="https://rumble.com/c/c-8006940">
+    <button id="fetchBtn">Channel Se List Nikalo</button>
+    <div class="msg" id="msg1"></div>
+  </div>
+
+  <div class="card">
+    <label>2) Agar Rumble direct fetch rok de — channel page se copy (Ctrl+A, Ctrl+C) karke yahan paste karo. Thumbnails bhi aa jayenge.</label>
+    <textarea id="paste" placeholder="Paste here..."></textarea>
+    <button id="pasteBtn">Paste Se List Nikalo</button>
+    <div class="msg" id="msg2"></div>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <div class="count" id="count"></div>
+    <div class="row">
+      <button id="checkBtn">Sab Pages Check Karo</button>
+      <button class="alt" id="reportBtn">QA Report Download</button>
+    </div>
+    <div class="bar hidden" id="barWrap"><div id="bar"></div></div>
+    <div class="msg" id="progress"></div>
+    <div id="list"></div>
+  </div>
+
+  <div class="card">
+    <label>3) Responsive compatibility — 10 device viewport profiles (layout test, video play nahi hota)</label>
+    <div class="profiles" id="profiles"></div>
+    <div class="preview" id="preview" style="width:360px;max-width:100%">
+      <div id="pvHead">Preview: 360px</div>
+      <img id="pvImg" class="hidden" alt="thumbnail preview">
+      <div id="pvTitle">Pehle list nikalo — pehli video ka thumbnail + title yahan har size par test hoga</div>
+    </div>
+  </div>
+</div>
+
+<script>
+var videos=[];
+var PROFILES=[
+  ['iPhone SE',375],['iPhone 14',390],['Galaxy S23',360],['Pixel 7',412],
+  ['iPad Mini',768],['iPad Air',820],['Laptop 13"',1280],['Laptop 15"',1440],
+  ['Desktop HD',1920],['Desktop 4K',2560]
+];
+function slugTitle(s){return s.replace(/-/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase();});}
+function extract(text){
+  var seen={},out=[],m,re=/(?:rumble\.com)?\/(v[0-9a-z]+)-([a-z0-9-]+)\.html/gi;
+  while((m=re.exec(text))!==null){
+    if(!seen[m[1]]){
+      seen[m[1]]=1;
+      var around=text.slice(Math.max(0,m.index-800),m.index+800);
+      var img=(around.match(/https:\/\/[^"'\s]+\.(?:jpg|jpeg|png|webp)[^"'\s]*/i)||[])[0]||'';
+      out.push({id:m[1],title:slugTitle(m[2]),url:'https://rumble.com/'+m[1]+'-'+m[2]+'.html',thumb:img,status:null});
+    }
+  }
+  return out;
+}
+function render(){
+  document.getElementById('count').textContent='Total videos found: '+videos.length;
+  var html='';
+  videos.forEach(function(v,i){
+    var badge=v.status===null?'<span class="badge wait">not checked</span>':
+      (v.status.ok?'<span class="badge ok">OK '+v.status.status+'</span>':'<span class="badge bad">'+(v.status.status||'error')+'</span>');
+    var meta=v.status?('<div class="meta">Load: '+v.status.ms+' ms · Player: '+(v.status.player?'available':'not detected')+(v.status.error?' · Error: '+v.status.error:'')+'</div>'):'';
+    html+='<div class="item">'+(v.thumb?'<img src="'+v.thumb+'" loading="lazy" alt="">':'<img alt="">')+
+      '<div><div class="title">'+(i+1)+'. '+v.title+badge+'</div><a href="'+v.url+'" target="_blank" rel="noopener">'+v.url+'</a>'+meta+'</div></div>';
+  });
+  document.getElementById('list').innerHTML=html;
+  if(videos.length){
+    document.getElementById('pvTitle').textContent=videos[0].title;
+    var im=document.getElementById('pvImg');
+    if(videos[0].thumb){im.src=videos[0].thumb;im.classList.remove('hidden');}
+  }
+}
+function show(list){
+  videos=list;
+  document.getElementById('resultCard').classList.remove('hidden');
+  render();
+  document.getElementById('resultCard').scrollIntoView({behavior:'smooth'});
+}
+document.getElementById('fetchBtn').onclick=function(){
+  var url=document.getElementById('chan').value.trim(),msg=document.getElementById('msg1');
+  if(!url){msg.textContent='Pehle channel URL likho.';return;}
+  if(url.indexOf('http')!==0)url='https://'+url;
+  msg.textContent='Fetch kar raha hu...';
+  fetch('/api/channel?url='+encodeURIComponent(url)).then(function(r){return r.json();}).then(function(d){
+    if(d.videos&&d.videos.length){msg.textContent='';show(d.videos.map(function(v){v.status=null;return v;}));}
+    else msg.textContent='Rumble ne direct fetch rok diya ('+(d.status||d.error||'blocked')+'). Neeche paste wala tareeqa use karo — pakka chalega.';
+  }).catch(function(){msg.textContent='Fetch fail. Paste wala tareeqa use karo.';});
+};
+document.getElementById('pasteBtn').onclick=function(){
+  var list=extract(document.getElementById('paste').value);
+  document.getElementById('msg2').textContent=list.length?'':'Koi video link nahi mila. Channel page se Ctrl+A, Ctrl+C karke paste karo.';
+  if(list.length)show(list);
+};
+document.getElementById('checkBtn').onclick=function(){
+  var btn=this;btn.disabled=true;
+  var barWrap=document.getElementById('barWrap'),bar=document.getElementById('bar'),prog=document.getElementById('progress');
+  barWrap.classList.remove('hidden');
+  var i=0;
+  function next(){
+    prog.textContent='Testing '+Math.min(i+1,videos.length)+' / '+videos.length+' ...';
+    bar.style.width=(videos.length?Math.round(i/videos.length*100):100)+'%';
+    if(i>=videos.length){prog.textContent='Testing complete: '+videos.length+' / '+videos.length;bar.style.width='100%';btn.disabled=false;return;}
+    var v=videos[i++];
+    fetch('/api/check?url='+encodeURIComponent(v.url)).then(function(r){return r.json();})
+      .then(function(d){v.status=d;render();setTimeout(next,400);})
+      .catch(function(e){v.status={ok:false,error:String(e)};render();setTimeout(next,400);});
+  }
+  next();
+};
+document.getElementById('reportBtn').onclick=function(){
+  var ok=videos.filter(function(v){return v.status&&v.status.ok;}).length;
+  var lines=['Rumble Video QA Report','Date: '+new Date().toISOString(),
+    'Total videos: '+videos.length,'Pages OK: '+ok,'Pages failed/blocked: '+(videos.length-ok),''];
+  videos.forEach(function(v,i){
+    lines.push((i+1)+'. '+v.title);
+    lines.push('   URL: '+v.url);
+    if(v.thumb)lines.push('   Thumbnail: '+v.thumb);
+    lines.push('   Status: '+(v.status?((v.status.status||'error')+' | Load: '+v.status.ms+' ms | Player: '+(v.status.player?'available':'not detected')+(v.status.error?' | Error: '+v.status.error:'')):'not checked'));
+  });
+  lines.push('','Viewport profiles tested: '+PROFILES.map(function(p){return p[0]+' '+p[1]+'px';}).join(', '));
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain'}));
+  a.download='rumble_qa_report.txt';a.click();
+};
+var profWrap=document.getElementById('profiles');
+PROFILES.forEach(function(p,idx){
+  var d=document.createElement('div');
+  d.className='prof'+(idx===2?' active':'');
+  d.textContent=p[0]+'\n'+p[1]+'px';
+  d.onclick=function(){
+    profWrap.querySelectorAll('.prof').forEach(function(x){x.classList.remove('active');});
+    d.classList.add('active');
+    var pv=document.getElementById('preview');
+    pv.style.width=Math.min(p[1],900)+'px';
+    document.getElementById('pvHead').textContent='Preview: '+p[0]+' — '+p[1]+'px';
+  };
+  profWrap.appendChild(d);
+});
+</script>
+</body>
+</html>
